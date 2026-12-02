@@ -62,6 +62,15 @@ class RateLimited(Exception):
     """A provider signalled session-wide throttling — abandon the run, don't blame the track."""
 
 
+class SearchFailed(Exception):
+    """A provider could not be asked, which is not the same as it having nothing.
+
+    Raised rather than answered with no results. The worker counts a search that every provider
+    answered with nothing as a miss, with a strike and a longer wait before the next try; one that
+    a provider could not answer tells it nothing, so the want is tried again within the hour.
+    """
+
+
 def _log(msg):
     print(f"{time.strftime('%Y-%m-%dT%H:%M:%S')} {msg}", flush=True)
 
@@ -355,8 +364,8 @@ class Tidal:
             # this song", which is exactly how a 12-hour credential outage went unnoticed while
             # every acquisition quietly downgraded to YouTube.
             _log(f"tidal: cannot read auth ({type(e).__name__}) at {self._auth_path()} — "
-                 "returning no results until re-authenticated")
-            return []
+                 "no searches until re-authenticated")
+            raise SearchFailed("tidal: no usable credential") from e
         q = urllib.parse.urlencode({"query": f"{want['artist']} {want['title']}",
                                     "limit": SEARCH_N, "types": "TRACKS",
                                     "countryCode": auth.get("country_code", "US")})
@@ -369,12 +378,12 @@ class Tidal:
         except urllib.error.HTTPError as e:
             # Logged with the status because 401 (dead token, needs re-auth) and 429 (throttled,
             # retry later) demand opposite responses and are indistinguishable otherwise. Not
-            # raised: the remaining providers should still get a chance at this want.
+            # RateLimited: the remaining providers should still get a chance at this want.
             _log(f"tidal search failed: HTTP {e.code} {e.reason} (auth {self._auth_path()})")
-            return []
+            raise SearchFailed(f"tidal: HTTP {e.code}") from e
         except (urllib.error.URLError, TimeoutError, OSError) as e:
             _log(f"tidal search failed: {type(e).__name__}")
-            return []
+            raise SearchFailed(f"tidal: {type(e).__name__}") from e
         out = []
         for t in (data.get("tracks") or {}).get("items", []):
             out.append({
@@ -442,10 +451,11 @@ class Soulseek:
                                                      "searchTimeout": SLSKD_SEARCH_TIMEOUT})
         except (urllib.error.HTTPError, urllib.error.URLError, TimeoutError, OSError) as e:
             _log(f"slskd search failed: {type(e).__name__}")
-            return []
+            raise SearchFailed(f"soulseek: {type(e).__name__}") from e
         sid = (started or {}).get("id")
         if not sid:
-            return []
+            _log("slskd search failed: no search id in its answer")
+            raise SearchFailed("soulseek: no search id")
         # slskd searches are asynchronous; poll until it ends rather than guessing a fixed sleep.
         # The responses can only be read once it has: until then `/responses` answers nothing.
         done = False
@@ -461,7 +471,7 @@ class Soulseek:
             # Deleting a search slskd is still running makes it fail to save the search ("The
             # database operation was expected to affect 1 row"), so it is left to finish.
             _log(f"slskd search for {text[:60]!r} did not finish in {SLSKD_SEARCH_WAIT:.0f}s")
-            return []
+            raise SearchFailed("soulseek: the search did not finish")
         # The responses are their own resource. The search itself answers `responses: []`
         # whatever it found, and reading them from there is why this provider produced not one
         # candidate from August to October 2026 while slskd logged hundreds of responses for the
@@ -471,7 +481,7 @@ class Soulseek:
         except (urllib.error.HTTPError, urllib.error.URLError, TimeoutError, OSError,
                 ValueError) as e:
             _log(f"slskd search responses failed: {type(e).__name__}")
-            responses = []
+            raise SearchFailed(f"soulseek: responses unreadable ({type(e).__name__})") from e
         finally:
             # One search per want, and slskd keeps every one until it is told otherwise.
             try:
@@ -546,6 +556,13 @@ class YouTube:
                f"ytsearch{SEARCH_N}:{want['artist']} {want['title']}"]
         r = subprocess.run(cmd, capture_output=True, text=True, timeout=600)
         self._check_throttle(r.stderr)
+        if r.returncode != 0 and not r.stdout.strip():
+            # A search with no results exits 0 having printed nothing. Non-zero with nothing
+            # printed is yt-dlp failing (a bot check, the network), which says nothing about the
+            # song. Non-zero with lines printed is one result it could not read among others it
+            # could, and those others are still candidates.
+            _log(f"youtube search exited {r.returncode}: {(r.stderr or '').strip()[-160:]}")
+            raise SearchFailed(f"youtube: yt-dlp exited {r.returncode}")
         out = []
         for line in r.stdout.strip().splitlines():
             if line.count("\t") < 3:

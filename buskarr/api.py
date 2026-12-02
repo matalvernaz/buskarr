@@ -24,8 +24,10 @@ is what makes the logic callable from a test without an HTTP stack. Starlette's
 test client needs ``httpx``, which this image does not carry and which would be
 a dependency for the whole service bought for a test.
 """
+import math
 import os
 import secrets
+import time
 
 from fastapi import APIRouter, Body, Header, HTTPException, Query
 
@@ -297,22 +299,50 @@ def state(reference: str, key: str | None = None) -> dict:
 
 
 def _want_state(conn, ident: str) -> dict:
-    row = conn.execute("SELECT status FROM wants WHERE id=?", (ident,)).fetchone()
+    row = conn.execute("SELECT status, last_attempt, retry_after FROM wants WHERE id=?",
+                       (ident,)).fetchone()
     if row is None:
         raise HTTPException(status_code=404, detail="No such want.")
     have = 1 if row["status"] == db.STATUS_HAVE else 0
     return {"version": API_VERSION, "state": row["status"], "have": have,
-            "total": 1, "message": _WANT_MESSAGES.get(row["status"], row["status"])}
+            "total": 1, "message": want_message(row, time.time())}
 
 
 #: buskarr's want statuses, said in a way a listener can act on.
 _WANT_MESSAGES = {
     db.STATUS_PENDING: "Waiting to be searched for.",
-    db.STATUS_SEARCHING: "Searching.",
+    # Only ever a file queued at a Soulseek peer: the search is over, the download is not.
+    db.STATUS_SEARCHING: "Found. Waiting for the download to start.",
     db.STATUS_HAVE: "In the library.",
-    db.STATUS_UNAVAILABLE: "No provider has it.",
+    db.STATUS_UNAVAILABLE: "No provider has it yet.",
     db.STATUS_FAILED: "The download failed.",
 }
+
+
+def want_message(row, now: float) -> str:
+    """A want's status in a sentence, and for one nobody has yet, when it is looked for next.
+
+    Shown to whoever asked for the song, by the request server. "No provider has it" on its own
+    read as the end of the matter, when the worker tries again on a lengthening schedule; and a
+    want searched before and not yet struck is not waiting for its first search.
+    """
+    status = row["status"]
+    if status == db.STATUS_UNAVAILABLE:
+        return f"{_WANT_MESSAGES[status]} {_next_search(row['retry_after'], now)}"
+    if status == db.STATUS_PENDING and row["last_attempt"] is not None:
+        return "Searched before. Searching again soon."
+    return _WANT_MESSAGES.get(status, status)
+
+
+def _next_search(retry_after, now: float) -> str:
+    """When a want is next searched for, in whole days: the worker runs every half hour or so,
+    so anything finer would be a promise it does not keep."""
+    if retry_after is None or retry_after <= now:
+        return "Searching again soon."
+    days = math.ceil((retry_after - now) / 86400)
+    if days <= 1:
+        return "Next search within a day."
+    return f"Next search in {days} days."
 
 
 def _job_state(conn, ident: str) -> dict:

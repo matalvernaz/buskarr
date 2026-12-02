@@ -69,6 +69,16 @@ class Slskd:
         raise AssertionError(f"unexpected slskd call {method} {path}")
 
 
+def searched(slsk):
+    """What one search came to: its candidates, or the name of what it raised. Nothing found and
+    a search that could not be finished are different answers: the worker strikes a want for the
+    first and not the second."""
+    try:
+        return slsk.search(dict(WANT))
+    except providers.SearchFailed as e:
+        return type(e).__name__
+
+
 def run():
     saved = (providers.SLSKD_URL, providers.SLSKD_KEY, providers.time.sleep)
     providers.SLSKD_URL, providers.SLSKD_KEY = "http://slskd.invalid", "k"
@@ -95,23 +105,23 @@ def run():
         check("its candidates arrive once it has ended", len(slsk.search(dict(WANT))), 1)
         check("and it was not deleted while running", api.deleted_while_running, False)
 
-        print("\na search that does not end in time gives nothing, and is left to finish")
+        print("\na search that does not end in time is a failed search, and is left to finish")
         api = Slskd(polls_to_finish=10 ** 9)
         slsk._api = api
         saved_wait = providers.SLSKD_SEARCH_WAIT
         providers.SLSKD_SEARCH_WAIT = 0.05
         try:
-            check("nothing found", slsk.search(dict(WANT)), [])
+            check("not answered as nothing found", searched(slsk), "SearchFailed")
         finally:
             providers.SLSKD_SEARCH_WAIT = saved_wait
         check("not deleted, so slskd can still save it", ("DELETE", "searches/s-1") in api.calls, False)
         check("and its empty responses were never read as an answer",
               ("GET", "searches/s-1/responses") in api.calls, False)
 
-        print("\nresponses that cannot be read are no candidates, and the search still goes")
+        print("\nresponses that cannot be read are a failed search, and the search still goes")
         api = Slskd(fail_responses=True)
         slsk._api = api
-        check("nothing found", slsk.search(dict(WANT)), [])
+        check("not answered as nothing found", searched(slsk), "SearchFailed")
         check("the search is deleted anyway", api.calls[-1], ("DELETE", "searches/s-1"))
     finally:
         providers.SLSKD_URL, providers.SLSKD_KEY, providers.time.sleep = saved

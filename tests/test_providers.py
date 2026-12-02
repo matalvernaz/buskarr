@@ -158,8 +158,12 @@ def run():
         check("the reason names re-authentication", "re-auth" in why.lower(), True)
 
         print("\nsearch must not answer 'no results' when it means 'no credential'")
-        res = with_home(home, seed, lambda: t.search({"artist": "Ed Sheeran", "title": "Perfect"}))
-        check("search returns empty rather than raising", res, [])
+        try:
+            res = with_home(home, seed,
+                            lambda: t.search({"artist": "Ed Sheeran", "title": "Perfect"}))
+        except providers.SearchFailed:
+            res = "SearchFailed"
+        check("search fails rather than answering 'no results'", res, "SearchFailed")
         # Proving the test: a corrupt file must be as unusable as a missing one. If status() ever
         # regresses to an existence check, THIS is the case that fails first.
         write(live, "{not json")

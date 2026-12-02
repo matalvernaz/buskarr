@@ -357,8 +357,20 @@ def _peer_never_delivered(want):
 
 
 def attempt(conn, want, provs):
-    """Try every provider for one want. Returns 'have', 'unavailable' or 'empty'."""
+    """Try every provider for one want. Returns 'have', 'queued', 'unavailable' or 'empty'.
+
+    'unavailable' is a miss: the caller strikes the want and waits longer before each next try.
+    Every provider asked answering with nothing at all is a miss too. It used to be 'empty', which
+    is tried again within the hour without a strike, so a song no provider had ever heard of was
+    searched for every hour and never struck: on 2026-12-02 seven were, two of them still saying
+    "Waiting to be searched for" a month on. 'empty' is now only a search a provider could not
+    answer (`providers.SearchFailed`, or anything else it raised), or one no provider was asked
+    at all: those say nothing about the song.
+    """
     saw_any_candidate = False
+    # Providers that answered their search, whatever they found, and whether any could not.
+    answered = 0
+    unsure = False
     # Once, for a want whose last Soulseek peer never delivered: the next provider gets it this
     # time. Otherwise Soulseek is asked first again, queues at another peer that may never send
     # either, and the want can wait out SEARCH_STALE after SEARCH_STALE without YouTube ever
@@ -381,7 +393,9 @@ def attempt(conn, want, provs):
             raise
         except Exception as e:
             log(f"    {p.name}: search error {type(e).__name__}")
+            unsure = True
             continue
+        answered += 1
         if not candidates:
             continue
         for cand in candidates:
@@ -501,7 +515,9 @@ def attempt(conn, want, provs):
                          f"{p.name} {cand.get('codec')}")
             log(f"    placed {final}")
             return "have"
-    return "unavailable" if saw_any_candidate else "empty"
+    if saw_any_candidate or (answered and not unsure):
+        return "unavailable"
+    return "empty"
 
 
 def job_summary(kind, r):
