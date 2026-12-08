@@ -14,7 +14,7 @@ RUN curl -fsSL https://deno.land/install.sh | DENO_INSTALL=/usr/local sh -s "$DE
     && /usr/local/bin/deno --version
 
 COPY requirements.txt /tmp/requirements.txt
-RUN pip install --no-cache-dir -r /tmp/requirements.txt "yt-dlp==2026.11.23" "yt-dlp-ejs==0.8.0"
+RUN pip install --no-cache-dir -r /tmp/requirements.txt "yt-dlp==2026.12.6" "yt-dlp-ejs==0.9.0"
 
 # tiddl in its own venv so its pins can't collide with the app's. Pinned: 3.4.4 is the
 # version whose TIDDL_AUTH override and `download url` CLI are verified working; 2.x has a
