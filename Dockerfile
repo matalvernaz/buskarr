@@ -7,7 +7,7 @@ RUN apt-get update && apt-get install -y --no-install-recommends \
     && rm -rf /var/lib/apt/lists/*
 
 # renovate: datasource=github-releases depName=denoland/deno
-ARG DENO_VERSION=v2.9.9
+ARG DENO_VERSION=v2.9.10
 # Pinned: the installer fetches "latest" otherwise, so a rebuild could pull a Deno with
 # breaking changes and snap yt-dlp's JS runtime with no code change on our side.
 RUN curl -fsSL https://deno.land/install.sh | DENO_INSTALL=/usr/local sh -s "$DENO_VERSION" \
