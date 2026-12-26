@@ -35,7 +35,8 @@ TIDAL_AUTH_BACKUP = os.environ.get("TIDAL_AUTH_BACKUP", "/state/tidal_auth.backu
 TIDAL_REFRESH_LOCK = os.environ.get("TIDAL_REFRESH_LOCK", "/state/tidal-refresh.lock")
 YTDLP = os.environ.get("YTDLP_BIN", "yt-dlp")
 COOKIES = os.environ.get("YT_COOKIES", "/state/cookies.txt")
-DENO = "deno:" + os.environ.get("DENO_PATH", "/usr/local/bin/deno")
+# In the form of yt-dlp's --js-runtimes, so outside the container this can be "node:/usr/bin/node".
+JS_RUNTIME = os.environ.get("YTDLP_JS_RUNTIME") or "deno:" + os.environ.get("DENO_PATH", "/usr/local/bin/deno")
 SLSKD_URL = os.environ.get("SLSKD_URL", "")
 SLSKD_KEY = os.environ.get("SLSKD_API_KEY", "")
 # slskd ends a search when this many peers have answered, or after SLSKD_SEARCH_TIMEOUT ms with no
@@ -539,7 +540,7 @@ class YouTube:
         return ["--cookies", COOKIES] if os.path.exists(COOKIES) else []
 
     def search(self, want):
-        cmd = [YTDLP, *self._cookie_args(), "--js-runtimes", DENO,
+        cmd = [YTDLP, *self._cookie_args(), "--js-runtimes", JS_RUNTIME,
                "--skip-download", "--no-playlist", "--no-warnings", *YT_PACING,
                "--match-filter", "duration>20 & duration<3600",
                "--print", "%(id)s\t%(duration)s\t%(channel)s\t%(title)s",
@@ -564,7 +565,7 @@ class YouTube:
         os.makedirs(dest_dir, exist_ok=True)
         out = os.path.join(dest_dir, "dl.%(ext)s")
         r = subprocess.run(
-            [YTDLP, *self._cookie_args(), "--js-runtimes", DENO, "-f", "141/bestaudio",
+            [YTDLP, *self._cookie_args(), "--js-runtimes", JS_RUNTIME, "-f", "141/bestaudio",
              "-x", "--audio-format", "m4a", "--no-playlist", *YT_PACING, "-o", out,
              f"https://www.youtube.com/watch?v={candidate['id']}"],
             capture_output=True, text=True, timeout=1200)
