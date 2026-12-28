@@ -81,6 +81,14 @@ class Subscription:
         return self.answer
 
 
+def searched(tidal):
+    """What one Tidal search came to: its results, or "SearchFailed" when it could not search."""
+    try:
+        return tidal.search({"artist": "Ed Sheeran", "title": "Perfect"})
+    except providers.SearchFailed:
+        return "SearchFailed"
+
+
 def use_plan(answer):
     """Install a fresh fake and forget any cached answer, as a new process would."""
     fake = Subscription(answer)
@@ -158,11 +166,7 @@ def run():
         check("the reason names re-authentication", "re-auth" in why.lower(), True)
 
         print("\nsearch must not answer 'no results' when it means 'no credential'")
-        try:
-            res = with_home(home, seed,
-                            lambda: t.search({"artist": "Ed Sheeran", "title": "Perfect"}))
-        except providers.SearchFailed:
-            res = "SearchFailed"
+        res = with_home(home, seed, lambda: searched(t))
         check("search fails rather than answering 'no results'", res, "SearchFailed")
         # Proving the test: a corrupt file must be as unusable as a missing one. If status() ever
         # regresses to an existence check, THIS is the case that fails first.

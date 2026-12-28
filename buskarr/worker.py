@@ -18,7 +18,7 @@ from mutagen.id3 import ID3, ID3NoHeaderError, TALB, TDRC, TIT2, TPE1, TPE2, TRC
 from mutagen.mp4 import MP4
 from mutagen.oggopus import OggOpus
 
-from . import bulk, credit, db, grab, match, providers
+from . import bulk, credit, db, grab, match, provider_skip, providers
 
 LIBRARY = os.environ.get("LIBRARY_DIR", "/music")
 STAGING = os.environ.get("STAGING_DIR", "/state/staging")
@@ -350,10 +350,11 @@ def tag(path, want, track=None):
         return False
 
 
-def _peer_never_delivered(want):
-    """Whether the stale reaper just sent this want back from a Soulseek peer that never sent it."""
-    return (want["provider"] == "soulseek"
-            and (want["note"] or "").startswith("peer queue timed out"))
+def _outcome_without_a_file(saw_any_candidate, answered, unsure):
+    """'unavailable' or 'empty' for an attempt that placed nothing. attempt() says which is which."""
+    if saw_any_candidate or (answered and not unsure):
+        return "unavailable"
+    return "empty"
 
 
 def attempt(conn, want, provs):
@@ -371,17 +372,7 @@ def attempt(conn, want, provs):
     # Providers that answered their search, whatever they found, and whether any could not.
     answered = 0
     unsure = False
-    # Once, for a want whose last Soulseek peer never delivered: the next provider gets it this
-    # time. Otherwise Soulseek is asked first again, queues at another peer that may never send
-    # either, and the want can wait out SEARCH_STALE after SEARCH_STALE without YouTube ever
-    # being tried. The note changes with this attempt, so the skip does not stick.
-    skip = {"soulseek"} if _peer_never_delivered(want) else set()
-    if skip:
-        # Written now, not left to the outcome: an "empty" result keeps the note, and the skip
-        # would then hold for every attempt after this one.
-        conn.execute("UPDATE wants SET note=? WHERE id=?",
-                     ("trying other providers: a Soulseek peer never delivered", want["id"]))
-        conn.commit()
+    skip = provider_skip.providers_to_skip(conn, want)
     for entry in provs:
         p = entry["provider"]
         if p.name in skip:
@@ -515,9 +506,7 @@ def attempt(conn, want, provs):
                          f"{p.name} {cand.get('codec')}")
             log(f"    placed {final}")
             return "have"
-    if saw_any_candidate or (answered and not unsure):
-        return "unavailable"
-    return "empty"
+    return _outcome_without_a_file(saw_any_candidate, answered, unsure)
 
 
 def job_summary(kind, r):
@@ -879,7 +868,7 @@ def cycle(conn):
     stale = conn.execute(
         "UPDATE wants SET status=?, note=? WHERE status=? "
         "AND COALESCE(last_attempt, requested_at, 0) < ?",
-        (db.STATUS_PENDING, "peer queue timed out; searching again",
+        (db.STATUS_PENDING, f"{provider_skip.PEER_TIMED_OUT}; searching again",
          db.STATUS_SEARCHING, now - SEARCH_STALE)).rowcount
     # Unconditional: sqlite3 opens the implicit transaction on the UPDATE even when it matches
     # nothing, and an uncommitted one here is a write lock held across the whole 30-minute sleep —

@@ -17,7 +17,7 @@ import tempfile
 
 sys.path.insert(0, os.path.dirname(os.path.dirname(os.path.abspath(__file__))))
 
-from buskarr import db, providers, worker  # noqa: E402
+from buskarr import db, provider_skip, providers, worker  # noqa: E402
 
 failures = []
 
@@ -163,7 +163,7 @@ def run():
                  (db.STATUS_PENDING, "peer queue timed out; searching again", want_id))
     conn.commit()
     want = conn.execute("SELECT * FROM wants WHERE id=?", (want_id,)).fetchone()
-    check("the reaper's want is recognised", worker._peer_never_delivered(want), True)
+    check("the reaper's want is recognised", provider_skip.peer_never_delivered(want), True)
     worker.attempt(conn, want, provs)
     check("Soulseek is skipped, YouTube is asked", asked, ["youtube"])
     want = conn.execute("SELECT * FROM wants WHERE id=?", (want_id,)).fetchone()
