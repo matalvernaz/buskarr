@@ -3,6 +3,8 @@ name: tests
 on:
   push:
   pull_request:
+  # The image workflow runs these before it publishes anything.
+  workflow_call:
 
 jobs:
   tests:

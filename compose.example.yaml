@@ -1,13 +1,17 @@
-# Example deployment. Copy to compose.yaml, adjust the paths and the .env secrets, then:
-#     docker compose up -d --build
+# Example deployment. Save as compose.yaml, adjust the paths and the .env secrets, then:
+#     mkdir -p state
+#     docker compose up -d
+# Make state/ yourself: Docker would create it as root, and buskarr does not run as root.
 #
 # buskarr has NO authentication of its own: it trusts oauth2-proxy-style forwarded-identity
 # headers. Keep it on localhost, or put it behind a reverse proxy that handles auth, before
 # exposing it anywhere.
 services:
   buskarr:
-    build: .
-    image: buskarr:latest
+    # `latest` rather than a fixed version, on purpose: YouTube breaks old copies of yt-dlp, and
+    # `docker compose pull` is how a newer one gets here. To run your own build instead, clone the
+    # repository, replace this line with `build: .` and add --build to the command above.
+    image: ghcr.io/matalvernaz/buskarr:latest
     container_name: buskarr
     # Should own the music library files.
     user: "1000:1000"
@@ -56,7 +60,9 @@ services:
       # hostname when serving through a reverse proxy.
       ALLOWED_ORIGIN_HOSTS: "127.0.0.1,localhost"
     ports:
-      - "8000:8000"
+      # This machine only, because there is no sign-in. Nextup, or a reverse proxy, reaches it as
+      # http://buskarr:8000 from a Docker network the two containers share.
+      - "127.0.0.1:8000:8000"
     volumes:
       # The music library, read-write: acquired files are placed here.
       - /path/to/music:/music

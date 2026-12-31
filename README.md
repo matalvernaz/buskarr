@@ -46,11 +46,19 @@ matches, discarding an 11-of-16-track download whole.
 
 ## Installing
 
-    git clone https://github.com/matalvernaz/buskarr
+**There is no sign-in.** Anybody who can open the page can use it, so the example answers only on the
+machine it runs on. To reach it from anywhere else, put a reverse proxy that handles sign-in in front
+of it.
+
+    mkdir -p buskarr/state
     cd buskarr
-    cp compose.example.yaml compose.yaml
+    curl -o compose.yaml https://raw.githubusercontent.com/matalvernaz/buskarr/master/compose.example.yaml
     # edit compose.yaml: your music path, your downloads path, which providers you use
-    docker compose up -d --build
+    docker compose up -d
+
+The image is built for `linux/amd64` and `linux/arm64`. Run `docker compose pull` and then
+`docker compose up -d` now and again: YouTube regularly breaks old copies of yt-dlp, and a newer one
+comes with the image.
 
 Then open `http://localhost:8000`, hit "Rescan library from disk" on the Overview page, and add
 music from the Add music page. `state/` holds the database, staging, cookies and Tidal auth, and
